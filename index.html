@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CT4C Design Board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@400;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: header + toolbar, contributions table, then a horizontally scrolling six-stage board */
+  :root {
+    --bg: #FAFAF7;
+    --surface: #FFFFFF;
+    --surface-2: #F4F2EC;
+    --ink: #1B2A36;
+    --ink-soft: #5B6773;
+    --border: #DFD9CD;
+    --accent: #2C6E63;
+    --accent-soft: #E7EFEC;
+    --tag-e: #2C6E63;
+    --tag-o: #2B6CB0;
+    --tag-i: #7C5CBF;
+    --tag-q: #B4531F;
+    --good: #2E7D4F;
+    --warn: #A26A00;
+    --bad: #B4351F;
+    --mute: #6B7480;
+    --font-display: 'Source Serif 4', Georgia, serif;
+    --font-body: 'IBM Plex Sans', Arial, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141F28; --surface: #1D2B36; --surface-2: #24333F;
+      --ink: #EDEAE2; --ink-soft: #9FADB8; --border: #33454F;
+      --accent: #4FA898; --accent-soft: #1E3733;
+      --tag-e: #4FA898; --tag-o: #5B9BDB; --tag-i: #A78BFA; --tag-q: #E08A52;
+      --good: #5CC08A; --warn: #E0B04F; --bad: #EE7A62; --mute: #9AA5B0;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px var(--font-body); padding-inline: 20px; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; text-wrap: balance; }
+  p { margin: 0; }
+  .wrap { max-width: 1400px; margin: 0 auto; }
+
+  header { padding-block: 28px 18px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 34px; line-height: 1.15; }
+  .sub { color: var(--ink-soft); font-size: 15px; line-height: 1.5; max-width: 72ch; }
+
+  button, select, input, textarea { font-family: inherit; color: var(--ink); }
+  button {
+    font-size: 14px; cursor: pointer; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--surface); padding: 7px 13px;
+  }
+  button:hover { border-color: var(--accent); }
+  :is(button, select, input, textarea, .card):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn-primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  .btn-danger { background: var(--bad); color: var(--bg); border-color: var(--bad); }
+  .btn-ghost { background: transparent; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 16px; }
+  .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .group-label { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-right: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 13px;
+    padding: 4px 10px; border-radius: 999px; background: transparent; color: var(--ink-soft);
+  }
+  .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .spacer { flex: 1; }
+  .hint { font-size: 13px; color: var(--ink-soft); }
+
+  /* Sync status */
+  .status {
+    display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--ink-soft);
+    padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  }
+  .status .dot { background: var(--mute); }
+  .status[data-state="live"] .dot { background: var(--good); }
+  .status[data-state="saving"] .dot, .status[data-state="connecting"] .dot { background: var(--warn); }
+  .status[data-state="offline"] .dot, .status[data-state="error"] .dot { background: var(--bad); }
+  .status[data-state="error"], .status[data-state="offline"] { color: var(--bad); border-color: var(--bad); }
+
+  /* Contributions */
+  .contrib { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .contrib summary { cursor: pointer; padding: 12px 16px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .contrib summary h2 { font-size: 18px; }
+  .contrib summary span { font-size: 13px; color: var(--ink-soft); }
+  .contrib-body { padding: 0 16px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .table-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; font-size: 13.5px; min-width: 560px; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 500; color: var(--ink-soft); font-size: 12px; }
+  td.zero { color: var(--border); }
+  td.total { font-weight: 600; }
+  .person-btn { border: none; background: none; padding: 0; color: var(--accent); font-size: 13.5px; text-decoration: underline; text-underline-offset: 2px; }
+  .contrib-note { font-size: 13px; color: var(--ink-soft); line-height: 1.5; max-width: 80ch; }
+
+  /* Board */
+  .board-wrap { padding-block: 20px 40px; }
+  .board { display: flex; gap: 18px; overflow-x: auto; padding: 2px 2px 12px; scroll-snap-type: x proximity; }
+  .board-msg {
+    border: 1px dashed var(--border); border-radius: 10px; padding: 18px; margin-bottom: 18px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: var(--ink-soft); font-size: 14px; line-height: 1.5;
+  }
+  .col { flex: 0 0 288px; display: flex; flex-direction: column; gap: 12px; scroll-snap-align: start; }
+  .col-head { display: flex; flex-direction: column; gap: 2px; padding-inline: 4px; }
+  .col-head h2 { font-size: 19px; }
+  .col-count { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .cards { display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+    cursor: pointer; transition: opacity .15s, box-shadow .15s;
+  }
+  .card[data-tag="E"] { border-left-color: var(--tag-e); }
+  .card[data-tag="O"] { border-left-color: var(--tag-o); }
+  .card[data-tag="I"] { border-left-color: var(--tag-i); }
+  .card[data-tag="Q"] { border-left-color: var(--tag-q); }
+  .board.tracing .card { opacity: .32; }
+  .board.tracing .card.in-chain { opacity: 1; }
+  .card.selected { box-shadow: 0 0 0 2px var(--accent); }
+  .card.fresh { animation: fresh 2.4s ease-out; }
+  @keyframes fresh { 0%, 40% { background: var(--accent-soft); } 100% { background: var(--surface); } }
+  .card-top { display: flex; align-items: center; gap: 8px; }
+  .tag-chip { font-weight: 700; font-size: 12.5px; border-radius: 5px; padding: 1px 7px; line-height: 1.4; flex: none; }
+  .tag-chip[data-tag="E"] { color: var(--tag-e); background: color-mix(in srgb, var(--tag-e) 14%, transparent); }
+  .tag-chip[data-tag="O"] { color: var(--tag-o); background: color-mix(in srgb, var(--tag-o) 14%, transparent); }
+  .tag-chip[data-tag="I"] { color: var(--tag-i); background: color-mix(in srgb, var(--tag-i) 14%, transparent); }
+  .tag-chip[data-tag="Q"] { color: var(--tag-q); background: color-mix(in srgb, var(--tag-q) 14%, transparent); }
+  .by { font-size: 12.5px; color: var(--ink-soft); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .icon-btn { border: none; background: transparent; color: var(--ink-soft); padding: 2px 5px; font-size: 12.5px; border-radius: 4px; }
+  .icon-btn:hover { color: var(--accent); }
+  .icon-btn.del:hover { color: var(--bad); }
+  .card-text { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .fasa-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .fasa-dim { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); font-weight: 600; }
+  .verdict { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+  .verdict[data-v="strong"] { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
+  .verdict[data-v="mixed"] { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+  .verdict[data-v="weak"] { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+  .verdict[data-v="untested"] { color: var(--mute); background: color-mix(in srgb, var(--mute) 14%, transparent); }
+  .card-link {
+    font-size: 12.5px; color: var(--ink-soft); line-height: 1.4; border: none; border-top: 1px dashed var(--border);
+    border-radius: 0; padding: 7px 0 0; background: none; text-align: left; width: 100%;
+  }
+  .card-link:hover { color: var(--accent); border-color: var(--border); }
+  .card-link.missing { cursor: default; font-style: italic; }
+  .used-by { font-size: 12px; color: var(--accent); }
+  .card-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .confirm { font-size: 13px; color: var(--bad); display: flex; flex-direction: column; gap: 8px; }
+  .move-btn { border: none; background: var(--surface-2); font-size: 13px; padding: 5px 10px; border-radius: 999px; }
+  .move-btn:hover { background: var(--accent-soft); color: var(--accent); }
+  .add-btn {
+    background: transparent; border: 1px dashed var(--border); color: var(--ink-soft);
+    font-size: 13.5px; padding: 9px 10px; border-radius: 10px; text-align: left;
+  }
+  .add-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .composer { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .composer textarea, .card textarea {
+    font-size: 14px; padding: 8px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface); resize: vertical; width: 100%;
+  }
+  .composer select, .composer input, .card select {
+    font-size: 13px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface); min-width: 0; max-width: 100%; width: 100%;
+  }
+  [aria-invalid="true"] { border-color: var(--bad) !important; }
+  .composer-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .composer-row > * { flex: 1 1 110px; width: auto; }
+  .row-end { display: flex; gap: 8px; justify-content: flex-end; }
+  .empty-col { font-size: 13px; color: var(--ink-soft); padding: 4px; }
+  footer { padding-bottom: 40px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; max-width: 80ch; }
+  @media (max-width: 520px) {
+    body { padding-inline: 16px; }
+    h1 { font-size: 27px; }
+    .col { flex-basis: 260px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card.fresh { animation: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Design-thinking board</h1>
+    <p class="sub">Six stages, and every card says who added it and what it builds on. Click any card to trace its chain from observation to evaluation. To develop an idea, add a new card in the next stage that builds on it.</p>
+  </header>
+
+  <div class="toolbar">
+    <div class="group" id="tagFilters"><span class="group-label">Tag</span></div>
+    <div class="group" id="personFilterWrap" hidden><span class="group-label">Showing</span><span id="personFilterName"></span><button class="chip" id="clearPerson" type="button">Show everyone</button></div>
+    <span class="spacer"></span>
+    <span class="hint" id="traceHint">Click a card to trace its chain</span>
+    <span class="status" id="status" role="status" data-state="connecting"><span class="dot"></span><span id="statusText">Connecting…</span></span>
+    <button class="btn-ghost" id="copyBtn" type="button">Copy link</button>
+    <button class="btn-ghost" id="resetBtn" type="button" hidden>Reset demo</button>
+  </div>
+
+  <details class="contrib" id="contrib" open>
+    <summary><h2>Contributions</h2><span id="contribSummary"></span></summary>
+    <div class="contrib-body">
+      <div class="table-scroll"><table id="contribTable"></table></div>
+      <p class="contrib-note">Each person's cards, counted by stage. Contributors add their own cards, so this reads as credit for work done rather than a score someone else keeps. Click a name to see only that person's cards.</p>
+    </div>
+  </details>
+
+  <div class="board-wrap">
+    <div class="board-msg" id="boardMsg" hidden><span id="boardMsgText"></span><button class="btn-ghost" id="exampleBtn" type="button" hidden>Load the example cards</button></div>
+    <div class="board" id="board"></div>
+  </div>
+
+  <footer id="footer"></footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- shared-board config ----------
+     DB_URL is a Firebase Realtime Database URL, for example
+     "https://my-project-default-rtdb.firebaseio.com", and API_KEY is the same
+     project's Web API key (it only names the project, so it is safe to publish).
+     Everyone who opens the page sees the same cards, live. Nobody signs in: each
+     browser gets an anonymous Firebase identity the first time it saves something,
+     and database.rules.json lets that identity change only its own cards.
+     Leave either one empty and the board keeps its cards in this browser only. */
+  var DB_URL = "https://ct4c-board-default-rtdb.asia-southeast1.firebasedatabase.app";
+  var API_KEY = "AIzaSyAopNM6i0rdoLi2zqrKslFCsDJ5_ctqY6Y";
+  var BOARD = "main";
+
+  var COLUMNS = [
+    { key: "observations", label: "Observations", short: "Obs." },
+    { key: "insights", label: "Insights", short: "Ins." },
+    { key: "hmw", label: "How Might We", short: "HMW" },
+    { key: "concepts", label: "Design Concepts", short: "Concepts" },
+    { key: "prototype", label: "Prototype", short: "Proto." },
+    { key: "fasa", label: "FASA Evaluation", short: "FASA" }
+  ];
+  var TAGS = [
+    { key: "E", label: "E", name: "evidence", color: "var(--tag-e)" },
+    { key: "O", label: "O", name: "observation", color: "var(--tag-o)" },
+    { key: "I", label: "I", name: "interpretation", color: "var(--tag-i)" },
+    { key: "Q", label: "?", name: "needs verification", color: "var(--tag-q)" }
+  ];
+  var FASA_DIMS = ["Aspirational", "Acceptability", "Suitability", "Feasibility"];
+  var VERDICTS = ["strong", "mixed", "weak", "untested"];
+  var STORAGE_KEY = "ct4c-board-demo-v3";
+  var NAME_KEY = "ct4c-board-demo-name";
+  var AUTH_KEY = "ct4c-board-identity";
+  var REMOTE = !!(DB_URL && API_KEY);
+
+  function seed() {
+    return [
+      { id: "o1", col: "observations", tag: "O", by: "Student A", text: "Fewer than 10% of M1 students have ever used a Gantt chart", linkId: null },
+      { id: "o2", col: "observations", tag: "O", by: "Student B", text: "Labs rarely use Gantt charts actively", linkId: null },
+      { id: "o3", col: "observations", tag: "O", by: "Student A", text: "Students worry their supervisor will micro-manage them", linkId: null },
+      { id: "o4", col: "observations", tag: "O", by: "Student C", text: "Students prefer a lab notebook for tracking progress", linkId: null },
+      { id: "o5", col: "observations", tag: "O", by: "Student B", text: "Keeping a Gantt chart up to date feels cumbersome", linkId: null },
+      { id: "i1", col: "insights", tag: "I", by: "Student C", text: "The lab notebook may already be the real record of progress", linkId: "o4" },
+      { id: "i2", col: "insights", tag: "I", by: "Student A", text: "A Gantt chart may fail because it signals surveillance, not planning", linkId: "o3" },
+      { id: "i3", col: "insights", tag: "Q", by: "Student B", text: "Upkeep cost, more than unfamiliarity, may be the main barrier", linkId: "o5" },
+      { id: "h1", col: "hmw", tag: null, by: "Student A", text: "How might we let students report progress without it feeling like surveillance?", linkId: "i2" },
+      { id: "h2", col: "hmw", tag: null, by: "Student B", text: "How might we make updating a plan take less than a minute?", linkId: "i3" },
+      { id: "c1", col: "concepts", tag: null, by: "Student B", text: "Voice input, and AI converts the update into a Gantt chart automatically", linkId: "h2" },
+      { id: "c2", col: "concepts", tag: "Q", by: "Student A", text: "A private-by-default timeline, visible to a supervisor only when the student shares it", linkId: "h1" },
+      { id: "c3", col: "concepts", tag: null, by: "Student C", text: "Draft the timeline from notebook entries the student already writes", linkId: "h2" },
+      { id: "p1", col: "prototype", tag: null, by: "Student B", text: "One-page mock-up: record a 60-second voice update, AI drafts three Gantt bars for review", linkId: "c1" },
+      { id: "f1", col: "fasa", tag: null, by: "Student A", fasa: { dim: "Aspirational", verdict: "strong" }, text: "Removes the main reason students skip Gantt charts", linkId: "p1" },
+      { id: "f2", col: "fasa", tag: null, by: "Student C", fasa: { dim: "Acceptability", verdict: "mixed" }, text: "Students like it; supervisors want to see effort, not only a chart", linkId: "p1" },
+      { id: "f3", col: "fasa", tag: "Q", by: "Student B", fasa: { dim: "Suitability", verdict: "untested" }, text: "Fits only if upkeep is the real barrier. Check that insight first.", linkId: "p1" },
+      { id: "f4", col: "fasa", tag: null, by: "Student B", fasa: { dim: "Feasibility", verdict: "strong" }, text: "Speech-to-text and drafting work today; the review step keeps the student in control", linkId: "p1" }
+    ];
+  }
+  /* The shared board starts from one short chain: a single card per stage, each building on the last. */
+  function demoChain() {
+    var by = "Tester (demo)";
+    return [
+      { id: "demo-o", col: "observations", tag: "O", by: by, text: "New members join a project but don't know which task to start with", linkId: null },
+      { id: "demo-i", col: "insights", tag: "I", by: by, text: "They may be waiting for someone to assign work, not lacking interest", linkId: "demo-o" },
+      { id: "demo-h", col: "hmw", tag: null, by: by, text: "How might we help a new member pick a first task on day one?", linkId: "demo-i" },
+      { id: "demo-c", col: "concepts", tag: null, by: by, text: "Show three starter tasks, each with a named person to ask", linkId: "demo-h" },
+      { id: "demo-p", col: "prototype", tag: null, by: by, text: "One-page mock-up: three task cards with an \"I'll take this\" button", linkId: "demo-c" },
+      { id: "demo-f", col: "fasa", tag: "Q", by: by, fasa: { dim: "Feasibility", verdict: "untested" }, text: "Looks simple to build. Try the mock-up with two new members first.", linkId: "demo-p" }
+    ];
+  }
+  function seedStore() {
+    var s = {};
+    (REMOTE ? demoChain() : seed()).forEach(function (c, i) { c.at = i + 1; s[c.id] = pack(c); });
+    return s;
+  }
+
+  /* ---------- data: `store` is the raw map (id -> stored card), `cards` the clean sorted list ---------- */
+  var store = {};
+  var cards = [];
+  var loaded = !REMOTE;
+  var fresh = {};
+  var sync = { conn: "connecting", refused: null, retrying: false, slow: false };
+
+  /* What gets stored: no id (it is the key) and no empty fields. */
+  function pack(c) {
+    var o = { col: c.col, text: c.text, by: c.by || "", at: c.at || Date.now() };
+    if (c.tag) o.tag = c.tag;
+    if (c.linkId) o.linkId = c.linkId;
+    if (c.fasa) o.fasa = { dim: c.fasa.dim, verdict: c.fasa.verdict };
+    if (c.uid) o.uid = c.uid;
+    return o;
+  }
+  /* Stored data comes from other people: keep only well-formed cards and known values. */
+  function unpack(id, v) {
+    if (!v || typeof v !== "object" || typeof v.text !== "string" || colIndex(v.col) < 0) return null;
+    var c = { id: id, col: v.col, text: v.text, by: typeof v.by === "string" ? v.by : "", at: +v.at || 0, linkId: typeof v.linkId === "string" ? v.linkId : null, tag: null, uid: typeof v.uid === "string" ? v.uid : null };
+    if (TAGS.some(function (t) { return t.key === v.tag; })) c.tag = v.tag;
+    if (c.col === "fasa") {
+      var f = v.fasa && typeof v.fasa === "object" ? v.fasa : {};
+      c.fasa = { dim: FASA_DIMS.indexOf(f.dim) >= 0 ? f.dim : FASA_DIMS[0], verdict: VERDICTS.indexOf(f.verdict) >= 0 ? f.verdict : "untested" };
+    }
+    return c;
+  }
+  function rebuild() {
+    cards = Object.keys(store).map(function (k) { return unpack(k, store[k]); }).filter(Boolean)
+      .sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : 1); });
+  }
+
+  function loadLocal() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (Array.isArray(p)) { var s = {}; p.forEach(function (c, i) { if (c && c.id) { c.at = c.at || i + 1; s[c.id] = pack(c); } }); return s; }
+      }
+    } catch (e) {}
+    return seedStore();
+  }
+  function saveLocal() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cards)); } catch (e) {} }
+  function savedName() { try { return localStorage.getItem(NAME_KEY) || ""; } catch (e) { return ""; } }
+  function rememberName(n) { try { localStorage.setItem(NAME_KEY, n); } catch (e) {} }
+
+  /* ---------- shared store (Firebase Realtime Database over REST + server-sent events) ---------- */
+  function api(path) { return DB_URL.replace(/\/+$/, "") + "/boards/" + BOARD + "/cards" + (path || "") + ".json"; }
+
+  /* Anonymous identity: created on the first save, then kept in this browser. */
+  var me = { uid: null, refresh: null, token: null, until: 0 };
+  var tokenRequest = null;
+  try {
+    var kept = JSON.parse(localStorage.getItem(AUTH_KEY) || "null");
+    if (kept && kept.uid && kept.refresh) { me.uid = kept.uid; me.refresh = kept.refresh; }
+  } catch (e) {}
+
+  function postAuth(url, type, body) {
+    return fetch(url + "?key=" + encodeURIComponent(API_KEY), { method: "POST", headers: { "Content-Type": type }, body: body })
+      .then(function (r) { if (!r.ok) throw httpError(r.status); return r.json(); });
+  }
+  function httpError(status) { var e = new Error("HTTP " + status); e.status = status; return e; }
+  function getToken() {
+    if (me.token && Date.now() < me.until) return Promise.resolve(me.token);
+    if (tokenRequest) return tokenRequest;
+    var req = me.refresh
+      ? postAuth("https://securetoken.googleapis.com/v1/token", "application/x-www-form-urlencoded", "grant_type=refresh_token&refresh_token=" + encodeURIComponent(me.refresh))
+          .then(function (d) { return { uid: d.user_id, refresh: d.refresh_token, token: d.id_token, ttl: d.expires_in }; })
+      : postAuth("https://identitytoolkit.googleapis.com/v1/accounts:signUp", "application/json", JSON.stringify({ returnSecureToken: true }))
+          .then(function (d) { return { uid: d.localId, refresh: d.refreshToken, token: d.idToken, ttl: d.expiresIn }; });
+    tokenRequest = req.then(function (d) {
+      me = { uid: d.uid, refresh: d.refresh, token: d.token, until: Date.now() + (Number(d.ttl) - 60) * 1000 };
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify({ uid: me.uid, refresh: me.refresh })); } catch (e) {}
+      tokenRequest = null;
+      return me.token;
+    }, function (e) {
+      tokenRequest = null;
+      /* The stored identity no longer exists: start a new one. */
+      if (e.status === 400 && me.refresh) { me = { uid: null, refresh: null, token: null, until: 0 }; return getToken(); }
+      throw e;
+    });
+    return tokenRequest;
+  }
+  function isMine(card) { return !REMOTE || (!!me.uid && card.uid === me.uid); }
+
+  /* `changes` maps card id -> new stored card, or null to delete. The screen already shows
+     them. Saves go out one at a time, in order. No connection: keep the change and retry.
+     Refused by the database: put back what was there before. */
+  var queue = [];
+  var sending = false;
+  function send(changes, before) {
+    queue.push({ changes: changes, before: before });
+    sync.refused = null;
+    renderStatus();
+    pump();
+  }
+  function pump() {
+    if (sending || !queue.length) return;
+    sending = true;
+    var job = queue[0], ids = Object.keys(job.changes);
+    getToken().then(function (token) {
+      ids.forEach(function (id) { if (job.changes[id]) job.changes[id].uid = me.uid; });
+      return fetch(api("") + "?auth=" + encodeURIComponent(token), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job.changes) });
+    }).then(function (r) { if (!r.ok) throw httpError(r.status); })
+      .then(function () { queue.shift(); sync.retrying = false; sending = false; settle(); pump(); }, function (e) {
+        sending = false;
+        if (!(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429)) {
+          sync.retrying = true; renderStatus();
+          setTimeout(pump, 4000);
+          return;
+        }
+        queue.shift(); sync.retrying = false;
+        var card = ids.map(function (id) { return job.changes[id]; }).filter(Boolean)[0];
+        sync.refused = ids.length === 1 && card ? card.text : "";
+        ids.forEach(function (id) { setKey(store, id, job.before[id]); });
+        settle(); pump();
+      });
+  }
+  function settle() { overlay(); rebuild(); renderKeepingDrafts(); }
+  /* Keep changes that are still on their way visible, whatever the database says meanwhile. */
+  function overlay() { queue.forEach(function (j) { Object.keys(j.changes).forEach(function (id) { setKey(store, id, j.changes[id]); }); }); }
+  window.addEventListener("beforeunload", function (e) { if (queue.length) e.preventDefault(); });
+
+  /* One stream event: `data` replaces (put) or merges into (patch) whatever sits at `path`. */
+  function applyEvent(msg, merge) {
+    var segs = String(msg.path || "/").split("/").filter(Boolean);
+    var data = msg.data;
+    var before = loaded ? Object.keys(store) : null;
+    if (!segs.length) {
+      if (merge) { if (data && typeof data === "object") Object.keys(data).forEach(function (k) { setKey(store, k, data[k]); }); }
+      else store = data && typeof data === "object" ? data : {};
+    } else {
+      var node = store;
+      for (var i = 0; i < segs.length - 1; i++) {
+        if (!node[segs[i]] || typeof node[segs[i]] !== "object") node[segs[i]] = {};
+        node = node[segs[i]];
+      }
+      var last = segs[segs.length - 1];
+      if (merge && data && typeof data === "object") {
+        if (!node[last] || typeof node[last] !== "object") node[last] = {};
+        Object.keys(data).forEach(function (k) { setKey(node[last], k, data[k]); });
+      } else setKey(node, last, data);
+    }
+    if (before) Object.keys(store).forEach(function (k) { if (before.indexOf(k) < 0) fresh[k] = true; });
+    loaded = true; sync.slow = false;
+    overlay();
+    rebuild();
+    renderKeepingDrafts();
+    fresh = {};
+  }
+  function setKey(obj, k, v) { if (v === null || v === undefined) delete obj[k]; else obj[k] = v; }
+
+  function connect() {
+    var es = new EventSource(api(""));
+    es.addEventListener("put", function (e) { applyEvent(JSON.parse(e.data), false); });
+    es.addEventListener("patch", function (e) { applyEvent(JSON.parse(e.data), true); });
+    es.onopen = function () { sync.conn = "live"; renderStatus(); };
+    es.onerror = function () {
+      sync.conn = "offline"; renderStatus();
+      if (es.readyState === 2) { es.close(); setTimeout(connect, 4000); }
+    };
+  }
+
+  /* ---------- writes ---------- */
+  function change(changes) {
+    var before = {};
+    Object.keys(changes).forEach(function (id) { before[id] = store[id]; if (changes[id] && me.uid) changes[id].uid = me.uid; setKey(store, id, changes[id]); });
+    rebuild();
+    if (REMOTE) send(changes, before); else saveLocal();
+  }
+  function putCard(card) { var c = {}; c[card.id] = pack(card); change(c); }
+  function removeCard(id) { var c = {}; c[id] = null; change(c); }
+  function loadExample() {
+    var s = seedStore(), c = {};
+    /* Fresh ids, so the example never collides with cards someone else owns. */
+    var run = "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    Object.keys(s).forEach(function (k) { if (s[k].linkId) s[k].linkId += run; c[k + run] = s[k]; });
+    change(c);
+  }
+  function newId(col) { return col + "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  var ui = { selected: null, composer: null, composerLink: null, editing: null, confirmDel: null, tags: {}, person: null };
+
+  function byId(id) { for (var i = 0; i < cards.length; i++) if (cards[i].id === id) return cards[i]; return null; }
+  function colIndex(key) { for (var i = 0; i < COLUMNS.length; i++) if (COLUMNS[i].key === key) return i; return -1; }
+  function colLabel(key) { var i = colIndex(key); return i < 0 ? "" : COLUMNS[i].label; }
+  function children(id) { return cards.filter(function (c) { return c.linkId === id; }); }
+  function clip(s, n) { return s.length > n ? s.slice(0, n) + "…" : s; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function copyOf(card) { var c = {}; Object.keys(card).forEach(function (k) { c[k] = card[k]; }); return c; }
+
+  function chainOf(id) {
+    var set = {}; set[id] = true;
+    var c = byId(id), guard = 0;
+    while (c && c.linkId && !set[c.linkId] && guard++ < 50) { set[c.linkId] = true; c = byId(c.linkId); }
+    var stack = [id];
+    while (stack.length) {
+      var cur = stack.pop();
+      children(cur).forEach(function (k) { if (!set[k.id]) { set[k.id] = true; stack.push(k.id); } });
+    }
+    return set;
+  }
+
+  function visible(card) {
+    var anyTag = Object.keys(ui.tags).some(function (k) { return ui.tags[k]; });
+    if (anyTag) { if (!card.tag || !ui.tags[card.tag]) return false; }
+    if (ui.person && (card.by || "Unnamed") !== ui.person) return false;
+    return true;
+  }
+
+  /* ---------- status ---------- */
+  function renderStatus() {
+    var state, text;
+    if (!REMOTE) { state = "local"; text = "Local only — not shared"; }
+    else if (sync.refused !== null) { state = "error"; text = "Your last change was refused and undone" + (sync.refused ? ": “" + clip(sync.refused, 60) + "”" : ""); }
+    else if (sync.retrying) { state = "offline"; text = "Not saved yet — retrying. Keep this page open."; }
+    else if (sync.conn === "offline") { state = "offline"; text = "Connection lost — reconnecting…"; }
+    else if (!loaded) { state = "connecting"; text = sync.slow ? "Still trying to reach the board…" : "Connecting…"; }
+    else if (queue.length) { state = "saving"; text = "Saving…"; }
+    else { state = "live"; text = "Live — shared with everyone on this link"; }
+    document.getElementById("status").setAttribute("data-state", state);
+    document.getElementById("statusText").textContent = text;
+  }
+
+  /* ---------- toolbar ---------- */
+  function renderFilters() {
+    var wrap = document.getElementById("tagFilters");
+    wrap.querySelectorAll(".chip").forEach(function (b) { b.remove(); });
+    TAGS.forEach(function (t) {
+      var b = el("button", "chip");
+      b.type = "button";
+      b.setAttribute("aria-pressed", ui.tags[t.key] ? "true" : "false");
+      var d = el("span", "dot"); d.style.background = t.color;
+      b.appendChild(d);
+      b.appendChild(document.createTextNode(t.label + " — " + t.name));
+      b.addEventListener("click", function () { ui.tags[t.key] = !ui.tags[t.key]; renderAll(); });
+      wrap.appendChild(b);
+    });
+    var pw = document.getElementById("personFilterWrap");
+    pw.hidden = !ui.person;
+    document.getElementById("personFilterName").textContent = ui.person ? ui.person + "'s cards" : "";
+    document.getElementById("traceHint").textContent = ui.selected ? "Tracing one chain. Click the card again to stop." : "Click a card to trace its chain";
+  }
+
+  /* ---------- contributions ---------- */
+  function renderContrib() {
+    var people = {};
+    cards.forEach(function (c) {
+      var who = c.by || "Unnamed";
+      people[who] = people[who] || { total: 0 };
+      people[who][c.col] = (people[who][c.col] || 0) + 1;
+      people[who].total++;
+    });
+    var names = Object.keys(people).sort(function (a, b) { return people[b].total - people[a].total || a.localeCompare(b); });
+    document.getElementById("contribSummary").textContent = cards.length + (cards.length === 1 ? " card from " : " cards from ") + names.length + (names.length === 1 ? " person" : " people");
+
+    var t = document.getElementById("contribTable");
+    t.innerHTML = "";
+    var head = el("tr");
+    head.appendChild(el("th", null, "Person"));
+    COLUMNS.forEach(function (c) { var th = el("th", null, c.short); th.title = c.label; head.appendChild(th); });
+    head.appendChild(el("th", null, "Total"));
+    var thead = el("thead"); thead.appendChild(head); t.appendChild(thead);
+    var tb = el("tbody");
+    names.forEach(function (n) {
+      var tr = el("tr");
+      var td = el("td");
+      var b = el("button", "person-btn", n); b.type = "button";
+      b.addEventListener("click", function () { ui.person = ui.person === n ? null : n; ui.selected = null; renderAll(); });
+      td.appendChild(b); tr.appendChild(td);
+      COLUMNS.forEach(function (c) { var v = people[n][c.key] || 0; tr.appendChild(el("td", v ? null : "zero", String(v))); });
+      tr.appendChild(el("td", "total", String(people[n].total)));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+  }
+
+  /* ---------- form pieces shared by the composer and the card editor ---------- */
+  function tagSelect(id, value) {
+    var s = el("select"); s.id = id; s.setAttribute("aria-label", "Tag");
+    var none = el("option", null, "No tag"); none.value = ""; s.appendChild(none);
+    TAGS.forEach(function (t) { var o = el("option", null, t.label + " — " + t.name); o.value = t.key; s.appendChild(o); });
+    s.value = value || "";
+    return s;
+  }
+  function linkSelect(id, colKey, value, selfId) {
+    var s = el("select"); s.id = id; s.setAttribute("aria-label", "Builds on");
+    var none = el("option", null, "Doesn't build on anything"); none.value = ""; s.appendChild(none);
+    var ci = colIndex(colKey);
+    cards.filter(function (c) { return colIndex(c.col) < ci; }).concat(cards.filter(function (c) { return colIndex(c.col) >= ci; }))
+      .forEach(function (c) {
+        if (c.id === selfId) return;
+        var o = el("option", null, "Builds on " + colLabel(c.col) + ": " + clip(c.text, 40)); o.value = c.id; s.appendChild(o);
+      });
+    s.value = value && byId(value) ? value : "";
+    return s;
+  }
+  function fasaSelects(prefix, fasa) {
+    var row = el("div", "composer-row");
+    var dim = el("select"); dim.id = prefix + "-dim"; dim.setAttribute("aria-label", "FASA dimension");
+    FASA_DIMS.forEach(function (d) { var o = el("option", null, d); o.value = d; dim.appendChild(o); });
+    var verdict = el("select"); verdict.id = prefix + "-verdict"; verdict.setAttribute("aria-label", "Verdict");
+    VERDICTS.forEach(function (d) { var o = el("option", null, d); o.value = d; verdict.appendChild(o); });
+    dim.value = fasa ? fasa.dim : FASA_DIMS[0];
+    verdict.value = fasa ? fasa.verdict : "untested";
+    row.appendChild(dim); row.appendChild(verdict);
+    return { row: row, dim: dim, verdict: verdict };
+  }
+
+  /* ---------- board ---------- */
+  function renderBoard() {
+    var board = document.getElementById("board");
+    var msg = document.getElementById("boardMsg");
+    var scrollX = board.scrollLeft;
+    if (ui.editing && (!byId(ui.editing) || !isMine(byId(ui.editing)))) ui.editing = null;
+    if (ui.confirmDel && !byId(ui.confirmDel)) ui.confirmDel = null;
+    var chain = ui.selected && byId(ui.selected) ? chainOf(ui.selected) : null;
+    if (!chain) ui.selected = null;
+    board.classList.toggle("tracing", !!chain);
+    board.innerHTML = "";
+
+    if (!loaded) {
+      msg.hidden = false;
+      document.getElementById("boardMsgText").textContent = sync.slow ? "The shared board can't be reached yet. Still trying — check your connection." : "Loading the shared board…";
+      document.getElementById("exampleBtn").hidden = true;
+      return;
+    }
+    msg.hidden = cards.length > 0;
+    document.getElementById("boardMsgText").textContent = "The board is empty. Add the first card under any stage, or start from the example.";
+    document.getElementById("exampleBtn").hidden = false;
+
+    COLUMNS.forEach(function (col, ci) {
+      var list = cards.filter(function (c) { return c.col === col.key && visible(c); });
+      var total = cards.filter(function (c) { return c.col === col.key; }).length;
+      var colEl = el("section", "col");
+      colEl.setAttribute("aria-label", col.label);
+      var head = el("div", "col-head");
+      head.appendChild(el("h2", null, col.label));
+      head.appendChild(el("span", "col-count", (list.length === total ? total : list.length + " of " + total) + " card" + (total === 1 ? "" : "s")));
+      colEl.appendChild(head);
+
+      var wrap = el("div", "cards");
+      list.forEach(function (card) { wrap.appendChild(renderCard(card, ci, chain)); });
+      if (!list.length && total) wrap.appendChild(el("p", "empty-col", "No cards match the filter"));
+      colEl.appendChild(wrap);
+
+      if (ui.composer === col.key) colEl.appendChild(buildComposer(col));
+      else {
+        var add = el("button", "add-btn", "+ add card"); add.type = "button";
+        add.addEventListener("click", function () { ui.composer = col.key; ui.composerLink = null; ui.editing = null; renderBoard(); var ta = board.querySelector(".composer textarea"); if (ta) ta.focus(); });
+        colEl.appendChild(add);
+      }
+      board.appendChild(colEl);
+    });
+    board.scrollLeft = scrollX;
+  }
+
+  function renderCard(card, ci, chain) {
+    var c = el("article", "card");
+    c.id = "card-" + card.id;
+    c.tabIndex = 0;
+    if (card.tag) c.setAttribute("data-tag", card.tag);
+    if (chain && chain[card.id]) c.classList.add("in-chain");
+    if (ui.selected === card.id) c.classList.add("selected");
+    if (fresh[card.id]) c.classList.add("fresh");
+    c.addEventListener("click", function (e) {
+      if (e.target.closest("button, textarea, select, input")) return;
+      ui.selected = ui.selected === card.id ? null : card.id;
+      renderAll();
+    });
+    c.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target === c) { e.preventDefault(); ui.selected = ui.selected === card.id ? null : card.id; renderAll(); focusCard(card.id); }
+    });
+
+    var top = el("div", "card-top");
+    if (card.tag) { var tc = el("span", "tag-chip", card.tag === "Q" ? "?" : card.tag); tc.setAttribute("data-tag", card.tag); top.appendChild(tc); }
+    top.appendChild(el("span", "by", (card.by ? "by " + card.by : "unnamed") + (REMOTE && isMine(card) ? " (you)" : "")));
+    var edit = el("button", "icon-btn", "Edit"); edit.type = "button";
+    edit.addEventListener("click", function () { ui.editing = card.id; ui.composer = null; ui.confirmDel = null; renderBoard(); var ta = document.getElementById("edit-" + card.id); if (ta) ta.focus(); });
+    var del = el("button", "icon-btn del", "✕"); del.type = "button"; del.setAttribute("aria-label", "Delete card");
+    del.addEventListener("click", function () { ui.confirmDel = card.id; ui.editing = null; renderBoard(); var k = document.getElementById("keep-" + card.id); if (k) k.focus(); });
+    if (isMine(card)) { top.appendChild(edit); top.appendChild(del); }
+    c.appendChild(top);
+
+    if (ui.editing === card.id) { buildEditor(c, card); return c; }
+
+    if (card.fasa) {
+      var fh = el("div", "fasa-head");
+      fh.appendChild(el("span", "fasa-dim", card.fasa.dim));
+      var v = el("span", "verdict", card.fasa.verdict); v.setAttribute("data-v", card.fasa.verdict);
+      fh.appendChild(v);
+      c.appendChild(fh);
+    }
+    c.appendChild(el("p", "card-text", card.text));
+
+    if (card.linkId) {
+      var parent = byId(card.linkId);
+      if (parent) {
+        var lb = el("button", "card-link", "↳ builds on (" + colLabel(parent.col) + "): " + clip(parent.text, 64));
+        lb.type = "button";
+        lb.title = "Trace this chain";
+        lb.addEventListener("click", function () { ui.selected = parent.id; if (!visible(parent)) { ui.tags = {}; ui.person = null; } renderAll(); focusCard(parent.id); });
+        c.appendChild(lb);
+      } else {
+        c.appendChild(el("p", "card-link missing", "↳ builds on a card that was removed"));
+      }
+    }
+    var kids = children(card.id).length;
+    if (kids) c.appendChild(el("span", "used-by", kids + (kids === 1 ? " card builds" : " cards build") + " on this"));
+
+    if (ui.confirmDel === card.id) {
+      var box = el("div", "confirm");
+      box.appendChild(el("span", null, REMOTE ? "Delete this card for everyone?" : "Delete this card?"));
+      var crow = el("div", "row-end");
+      var keep = el("button", "btn-ghost", "Keep"); keep.type = "button"; keep.id = "keep-" + card.id;
+      keep.addEventListener("click", function () { ui.confirmDel = null; renderBoard(); focusCard(card.id); });
+      var yes = el("button", "btn-danger", "Delete"); yes.type = "button";
+      yes.addEventListener("click", function () {
+        ui.confirmDel = null;
+        if (ui.selected === card.id) ui.selected = null;
+        removeCard(card.id); renderAll();
+      });
+      crow.appendChild(keep); crow.appendChild(yes);
+      box.appendChild(crow);
+      c.appendChild(box);
+    } else if (ci < COLUMNS.length - 1) {
+      var actions = el("div", "card-actions");
+      var next = COLUMNS[ci + 1];
+      var build = el("button", "move-btn", "+ Add " + next.label + " card from this"); build.type = "button";
+      build.addEventListener("click", function () {
+        ui.composer = next.key; ui.composerLink = card.id; ui.editing = null; ui.selected = card.id;
+        renderAll();
+        var ta = document.getElementById("new-" + next.key);
+        if (ta) { ta.scrollIntoView({ block: "nearest", inline: "nearest" }); ta.focus({ preventScroll: true }); }
+      });
+      actions.appendChild(build);
+      c.appendChild(actions);
+    }
+    return c;
+  }
+
+  function buildEditor(c, card) {
+    var ta = el("textarea"); ta.id = "edit-" + card.id; ta.rows = 3; ta.value = card.text; ta.maxLength = 2000;
+    ta.setAttribute("aria-label", "Card text");
+    c.appendChild(ta);
+    var stage = el("select"); stage.id = "edit-stage-" + card.id; stage.setAttribute("aria-label", "Stage");
+    COLUMNS.forEach(function (col) { var o = el("option", null, "Stage: " + col.label); o.value = col.key; stage.appendChild(o); });
+    stage.value = card.col;
+    c.appendChild(stage);
+    var tag = tagSelect("edit-tag-" + card.id, card.tag);
+    c.appendChild(tag);
+    var link = linkSelect("edit-link-" + card.id, card.col, card.linkId, card.id);
+    c.appendChild(link);
+    var fasa = fasaSelects("edit-" + card.id, card.fasa);
+    fasa.row.hidden = card.col !== "fasa";
+    c.appendChild(fasa.row);
+    stage.addEventListener("change", function () { fasa.row.hidden = stage.value !== "fasa"; });
+
+    var row = el("div", "row-end");
+    var cancel = el("button", "btn-ghost", "Cancel"); cancel.type = "button";
+    cancel.addEventListener("click", function () { ui.editing = null; renderBoard(); focusCard(card.id); });
+    var ok = el("button", "btn-primary", "Save"); ok.type = "button";
+    ok.addEventListener("click", function () {
+      var t = ta.value.trim(); if (!t) { ta.focus(); return; }
+      var next = copyOf(card);
+      next.text = t; next.col = stage.value; next.tag = tag.value || null; next.linkId = link.value || null;
+      if (next.col === "fasa") next.fasa = { dim: fasa.dim.value, verdict: fasa.verdict.value }; else delete next.fasa;
+      ui.editing = null;
+      putCard(next); renderAll(); focusCard(card.id);
+    });
+    row.appendChild(cancel); row.appendChild(ok);
+    c.appendChild(row);
+  }
+
+  function focusCard(id) {
+    var n = document.getElementById("card-" + id);
+    if (!n) return;
+    n.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "nearest", inline: "nearest" });
+    n.focus({ preventScroll: true });
+  }
+
+  function buildComposer(col) {
+    var w = el("div", "composer");
+    var ta = el("textarea"); ta.id = "new-" + col.key; ta.rows = 3; ta.placeholder = "New card for " + col.label + "…"; ta.maxLength = 2000;
+    ta.setAttribute("aria-label", "New card text");
+    w.appendChild(ta);
+
+    var row = el("div", "composer-row");
+    var name = el("input"); name.id = "new-name-" + col.key; name.type = "text"; name.placeholder = "Your name"; name.value = savedName();
+    name.setAttribute("aria-label", "Your name"); name.maxLength = 40;
+    name.addEventListener("input", function () { name.removeAttribute("aria-invalid"); });
+    row.appendChild(name);
+    var tag = tagSelect("new-tag-" + col.key, "");
+    row.appendChild(tag);
+    w.appendChild(row);
+
+    var fasa = null;
+    if (col.key === "fasa") { fasa = fasaSelects("new", null); w.appendChild(fasa.row); }
+
+    var preset = ui.composerLink && byId(ui.composerLink) ? ui.composerLink : ui.selected;
+    var link = linkSelect("new-link-" + col.key, col.key, preset, null);
+    w.appendChild(link);
+
+    var actions = el("div", "row-end");
+    var cancel = el("button", "btn-ghost", "Cancel"); cancel.type = "button";
+    cancel.addEventListener("click", function () { ui.composer = null; ui.composerLink = null; renderBoard(); });
+    var add = el("button", "btn-primary", "Add card"); add.type = "button";
+    add.addEventListener("click", function () {
+      var text = ta.value.trim();
+      if (!text) { ta.focus(); return; }
+      var who = name.value.trim();
+      if (!who) { name.setAttribute("aria-invalid", "true"); name.placeholder = "Your name (needed)"; name.focus(); return; }
+      rememberName(who);
+      var card = { id: newId(col.key), col: col.key, tag: tag.value || null, by: who, text: text, linkId: link.value || null, at: Date.now() };
+      if (fasa) card.fasa = { dim: fasa.dim.value, verdict: fasa.verdict.value };
+      ui.composer = null; ui.composerLink = null;
+      putCard(card); renderAll(); focusCard(card.id);
+    });
+    actions.appendChild(cancel); actions.appendChild(add);
+    w.appendChild(actions);
+    return w;
+  }
+
+  function renderAll() { renderStatus(); renderFilters(); renderContrib(); renderBoard(); }
+
+  /* Someone else changed the board: redraw, but keep whatever this person is in the middle of typing. */
+  function renderKeepingDrafts() {
+    var drafts = {};
+    document.querySelectorAll("#board textarea, #board input, #board select").forEach(function (n) { if (n.id) drafts[n.id] = n.value; });
+    var act = document.activeElement;
+    var actId = act && act.id && document.getElementById("board").contains(act) ? act.id : null;
+    var sel = actId && act.tagName === "TEXTAREA" ? [act.selectionStart, act.selectionEnd] : null;
+    renderAll();
+    Object.keys(drafts).forEach(function (id) {
+      var n = document.getElementById(id);
+      if (!n) return;
+      n.value = drafts[id];
+      if (n.tagName === "SELECT") { if (n.selectedIndex < 0) n.value = ""; n.dispatchEvent(new Event("change")); }
+    });
+    if (actId) {
+      var again = document.getElementById(actId);
+      if (again) { again.focus({ preventScroll: true }); if (sel) again.setSelectionRange(sel[0], sel[1]); }
+    }
+  }
+
+  document.getElementById("clearPerson").addEventListener("click", function () { ui.person = null; renderAll(); });
+  document.getElementById("exampleBtn").addEventListener("click", function () { loadExample(); renderAll(); });
+  document.getElementById("resetBtn").addEventListener("click", function () {
+    store = seedStore(); rebuild();
+    ui = { selected: null, composer: null, composerLink: null, editing: null, confirmDel: null, tags: {}, person: null };
+    saveLocal(); renderAll();
+  });
+  document.getElementById("copyBtn").addEventListener("click", function () {
+    var b = document.getElementById("copyBtn");
+    var done = function (t) { b.textContent = t; setTimeout(function () { b.textContent = "Copy link"; }, 1800); };
+    try { navigator.clipboard.writeText(location.href).then(function () { done("Link copied"); }, function () { done("Copy it from the address bar"); }); }
+    catch (e) { done("Copy it from the address bar"); }
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && ui.selected) { ui.selected = null; renderAll(); } });
+
+  if (REMOTE) {
+    document.getElementById("footer").textContent = "This board is shared: anyone with the link can read it and add cards, and everyone sees changes as they happen. You can edit and delete only the cards you added. There is no sign-in: this browser remembers which cards are yours, so use the same browser to change them later. The name on a card is whatever its author typed.";
+    setTimeout(function () { if (!loaded) { sync.slow = true; renderAll(); } }, 10000);
+    renderAll();
+    connect();
+  } else {
+    document.getElementById("footer").textContent = "Local mode: no shared database is set up, so your cards are kept only in this browser on this device.";
+    document.getElementById("resetBtn").hidden = false;
+    store = loadLocal(); rebuild();
+    renderAll();
+  }
+}());
+</script>
+
+</body>
+</html>
